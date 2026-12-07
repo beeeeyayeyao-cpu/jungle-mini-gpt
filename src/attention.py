@@ -29,9 +29,10 @@ class MultiHeadAttention(nn.Module):
         self.W_value = nn.Linear(d_in, d_out, bias=qkv_bias)
         self.out_proj = nn.Linear(d_out, d_out)
         self.dropout = nn.Dropout(dropout)
-        # 미래 위치(대각선 위쪽)가 1인 상삼각 행렬. 대각선(자기 자신)은 가리지 않습니다.
+        # 미래 위치(대각선 위쪽)가 1인 상삼각 행렬. 대각선(자기 자신)은 가리지 않습니다. 
         self.register_buffer(
             "mask", torch.triu(torch.ones(context_length, context_length), diagonal=1))
+        #여기까지 뭐하는 코드...?
 
     def forward(self, x, causal_mask=True, return_attention_weights=False):
         """
@@ -63,4 +64,26 @@ class MultiHeadAttention(nn.Module):
         - 결합할 때 축을 바꾼 뒤 바로 view              -> RuntimeError (memory layout 문제)
         - self.dropout을 넘기지 않음                   -> attention dropout 테스트 실패
         """
-        raise NotImplementedError("MultiHeadAttention.forward를 구현하세요.")
+        B, T, _ = x.shape
+
+        queries = self.W_query(x)
+        keys = self.W_key(x)
+        values = self.W_value(x)
+
+        queries = queries.view(B, T, self.num_heads, self.head_dim).transpose(1, 2)
+        keys = keys.view(B, T, self.num_heads, self.head_dim).transpose(1, 2)
+        values = values.view(B, T, self.num_heads, self.head_dim).transpose(1, 2)
+
+        mask = self.mask[:T, :T].bool() if causal_mask else None
+        context_vec, attn_weights = scaled_dot_product_attention(
+            queries, keys, values, mask=mask, dropout=self.dropout
+        )
+        context_vec = context_vec.transpose(1, 2).contiguous().view(B, T, self.d_out)
+        context_vec = self.out_proj(context_vec)
+
+        if return_attention_weights:
+            return context_vec, attn_weights
+        return context_vec
+
+
+
