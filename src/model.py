@@ -156,19 +156,22 @@ class GPTModel(nn.Module):
         
 
 def generate_text_simple(model, idx, max_new_tokens, context_size):
-    """
-    TODO (약 7줄): greedy 방식으로 max_new_tokens개를 이어 붙입니다.  (교재 4.7)
+    #idx는 현제 문맥이 담긴 인덱스 배열임
 
-    max_new_tokens번 반복하면서:
-      1) idx의 뒤쪽 context_size개만 잘라 model에 넣는다   (context window 초과 방지)
-      2) 마지막 위치의 logits만 꺼낸다
-      3) 가장 점수가 높은 token 하나를 고른다              (B, 1) 모양 유지
-      4) idx 뒤에 이어 붙인다
 
-    Args:    idx (B, T)
-    Returns: (B, T + max_new_tokens)
+    for _ in range(max_new_tokens):
+        #현제 문맥이 모델이 지원하는 크기를 초과하면 잘라냄
+        idx_cond = idx[:, -context_size]
+        with torch.no_grad():
+            logits = model(idx_cond)
 
-    생성 중에는 gradient가 필요 없으므로 torch.no_grad()로 감쌉니다.
-    temperature/top-k를 붙인 확장판은 train.py의 generate()로 제공됩니다.
-    """
-    raise NotImplementedError("generate_text_simple을 구현하세요.")
+        #(B, T, V) -> (B, V)
+        logits = logits[:, -1, :]
+
+        probas = torch.softmax(logits, dim=-1)
+        idx_next = torch.argmax(probas, dim=-1, keepdim=True)
+        idx = torch.cat((idx, idx_next), dim=-1)
+
+    return idx
+
+    
